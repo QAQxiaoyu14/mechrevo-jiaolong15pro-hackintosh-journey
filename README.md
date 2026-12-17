@@ -1,6 +1,6 @@
 # 机械革命蛟龙 15 Pro 黑苹果历程：从进桌面到显卡间歇卡开机
 
-> 这是一份实机实验记录，不是可直接照抄的安装教程。机器曾经多次完整进入 macOS 桌面，显卡、Wi-Fi、蓝牙和有线网都真实工作过；但截至 2026-12-17，正常开机仍不稳定，实验已暂停并回到 Windows。文中只记录验证过的结果、失败方式和回滚经验，不把偶然成功写成“已修好”。2026-12-18 补充了虚拟机移植、关键时间线和若干失败签名细节，结论不变。
+> 这是一份实机实验记录，不是可直接照抄的安装教程。机器曾经多次完整进入 macOS 桌面，显卡、Wi-Fi、蓝牙和有线网都真实工作过；但截至 2026-12-17，正常开机仍不稳定，实验已暂停并回到 Windows。文中只记录验证过的结果、失败方式和回滚经验，不把偶然成功写成“已修好”。2026-12-18 补充了虚拟机移植、关键时间线、若干失败签名细节，以及能用上的驱动与对应型号清单，结论不变。
 
 ## 硬件与系统
 
@@ -18,7 +18,7 @@
 | 系统 | macOS Sequoia 15.8.4，OpenCore 引导 |
 | SMBIOS | 最终实验基线为 `MacPro7,1` |
 
-为保护隐私，本仓库不发布完整 EFI、`config.plist`、序列号、UUID、MAC 地址、IP 地址、账号信息、原始日志或任何凭据。下面的参数只保留复现问题所需的非个人化技术信息。
+为保护隐私，本仓库不发布完整 EFI、`config.plist`、序列号、UUID、MAC 地址、IP 地址、账号信息、原始日志或任何凭据；`drivers/` 里附的是许可允许再分发的第三方驱动文件，见驱动清单一节。下面的参数只保留复现问题所需的非个人化技术信息。
 
 ## 当前状态一览
 
@@ -43,6 +43,42 @@
 - 没有可用的内屏亮度控制路径。
 - 原生 iPhone 镜像需要 T2，黑苹果上无解；这不是驱动没调对。
 - 最后一次正常系统启动在 Recovery 急救成功后仍自行重启循环，因此暂停实验，先保留 Windows 可用状态。
+
+## 能用上的驱动与对应型号
+
+下表只列记录里点名、且在完整配置中启用过的驱动，不是一份完整 EFI 清单。版本号取自本机每个 kext 的 `Info.plist`，是当时实际用的版本。状态分三档：**真能用**指功能实际验证过；**能驱动但不稳定**指成功过但不能保证每次开机；**在基线里但未单独验证**指它在能进桌面的配置里开着，但没有做过单独开关的对照实验，不能把某个功能归功于它。
+
+许可允许再分发的驱动文件附在 [`drivers/`](drivers/) 目录下（每个 kext 一个 zip，保留 `.kext` 目录结构），上游作者与许可见 [`drivers/LICENSES.md`](drivers/LICENSES.md)；GPL/APSL 类驱动的对应源码请到 LICENSES.md 里的上游仓库获取。许可不明确或保留权利的驱动不附文件，表中注明请到上游获取。nullmoth 显卡驱动是专有组件，不上传，只列名称与版本，经 1401 app 安装。
+
+| 硬件 / 型号 | 驱动 | 版本 | 实测状态 | 备注 |
+| --- | --- | --- | --- | --- |
+| NVIDIA RTX 4060 Laptop（AD107M，`10DE:28A0`） | nullmoth（经 1401 app 安装，不附文件） | 3.4.1 | 能驱动但不稳定 | `MacPro7,1` 下实测 8 GB 显存、Metal 3、内屏 165 Hz、HDMI 外屏 60 Hz 扩展；但开机间歇卡 BAR1，连续 3 次满血的判据未达成。需要 OpenCore 里对 `IONDRVSupport` 的 Kernel Block 排除；1401 app 标注该型号官方未实测 |
+| MediaTek MT7922 Wi-Fi | [AirportMtkWlan](drivers/AirportMtkWlan-2.4.6.zip)（Sequoia Wi-Fi Only 版） | 2.4.6 | 真能用 | 无线接口出现、ax 模式、能扫描并实际使用网络。要求 `DisableIoMapper` 开启；其说明要求彻底移除旧的 SimpleMtkWlan 文件，本机当时只禁用保留、实测仍能工作，属未按说明执行的侥幸状态 |
+| MediaTek MT7922 蓝牙 | [SimpleMtkBtFw](drivers/SimpleMtkBtFw-1.0.0.zip) | 1.0.0 | 真能用 | 蓝牙状态可开启为 On；外设配对使用未单独记录验证 |
+| 蓝牙协议栈补丁 | [BlueToolFixup](drivers/BlueToolFixup-2.7.3.zip) | 2.7.3 | 在基线里但未单独验证 | 与 SimpleMtkBtFw 同时启用，两者贡献未隔离 |
+| 有线网卡（确切芯片型号未记录，不要凭驱动名反推） | [RealtekRTL8111](drivers/RealtekRTL8111-2.4.2.zip) | 2.4.2 | 真能用 | 有线联网实测可用，曾作为默认路由。最小化排查时应保留它，否则进桌面没网 |
+| 罗技 G903 鼠标（USB 能枚举但不动） | [XhciNudge](drivers/XhciNudge-1.0.0.zip) | 1.0.0 | 真能用 | 换 USB 口无效；单独启用后冷启动恢复移动。第一次热重启曾出现早期 panic，靠冷启动验证才算数 |
+| 内置键盘（型号未记录） | [VoodooPS2Controller](drivers/VoodooPS2Controller-2.3.8.zip)（含键盘/鼠标/触控板插件） | 2.3.8 | 在基线里，键盘实测可用 | 最小配置保留 PS2 键盘鼠标时键盘可用；未做单独开关对照，归因未隔离。其自带 VoodooInput 插件在配置里是关的 |
+| 内置触控板（型号未记录） | [VoodooI2C](drivers/VoodooI2C-2.9.1.zip)（含 VoodooGPIO、VoodooI2CServices、VoodooInput 插件）+ [VoodooI2CHID](drivers/VoodooI2CHID-1.0.zip) | 2.9.1 / 1.0 | 在基线里但未单独验证 | 完整配置中启用；触控板手势尚未确认，基本功能也未单独记录验证，不要当作已修好 |
+| 电池 / SMC 传感器 | [VirtualSMC](drivers/VirtualSMC-1.3.9.zip) + [SMCBatteryManager](drivers/SMCBatteryManager-1.3.9.zip) + [SMCLightSensor](drivers/SMCLightSensor-1.3.9.zip) | 1.3.9 | 在基线里但未单独验证 | 电池状态与电量在 macOS 里可见；归因未单独验证 |
+| 补丁引擎（多个 kext 的依赖） | [Lilu](drivers/Lilu-1.7.3.zip) | 1.7.3 | 在基线里但未单独验证 | 审计确认它在加载顺序首位 |
+| 显卡补丁（配合 nullmoth） | [WhateverGreen](drivers/WhateverGreen-1.7.2.zip) | 1.7.2 | 在基线里但未单独验证 | 完整配置中开启且 `gfxrst=4` 符合驱动官方要求；禁用它只列为备选单变量、从未实测。内屏亮度依然无控制路径，不要指望它解决亮度 |
+| 亮度快捷键 | [BrightnessKeys](drivers/BrightnessKeys-1.0.4.zip) | 1.0.4 | 在基线里但未单独验证 | 本机亮度无控制路径，未验证它有实际作用 |
+| AMD CPU / `MacPro7,1` SMBIOS 配套 | [RestrictEvents](drivers/RestrictEvents-1.1.7.zip) | 1.1.7 | 在基线里但未单独验证 | 换 SMBIOS 时核对过开启及配套设置 |
+| AMD 上禁用 AppleIntelMCEReporter | AppleMCEReporterDisabler（不附文件，许可未明确，请到上游获取） | 1.2 | 在基线里但未单独验证 | plist 型 kext，完整配置中启用 |
+| AMFI 相关 | AMFIPass（不附文件，作者保留权利，请到上游获取） | 1.4.1 | 在基线里但未单独验证 | 最小配置中也保留 |
+| EC 相关（电池字段读取） | ECEnabler（不附文件，上游无许可文件，请到上游获取） | 1.0.6 | 在基线里但未单独验证 | 最小配置中也保留 |
+| 512 GB NVMe 系统盘 | [NVMeFix](drivers/NVMeFix-1.1.4.zip) | 1.1.4 | 在基线里但未单独验证 | 系统盘与 APFS 容器实测可用；未做单独开关对照 |
+| USB 端口映射 | USBToolBox + UTBDefault（不附文件，上游 kext 仓库无许可文件，请到上游获取） | 1.2.0 / 1.0 | 在基线里但未单独验证 | 完整配置中启用；UTBDefault 是默认映射，不是本机定制映射 |
+
+### 试过不能用的（对照，避免误用）
+
+| 硬件 / 型号 | 驱动 | 版本 | 实测结果 |
+| --- | --- | --- | --- |
+| Realtek ALC256 + AMD AZAL 控制器 `1022:15e3` | AppleALC（layout 97、21） | 1.9.9 | 均 AppleHDA panic，`IOHDACodecDevice` 计数始终为 0；HPET + AppleALC 组合未在稳定基线上验证，不能写成已完全排除 |
+| MediaTek MT7922 Wi-Fi | SimpleMtkWlan | 1.0.0 | 能加载并匹配，但不生成无线接口，菜单和网络都不能用 |
+| NVIDIA HDMI 音频 `10DE:22BE` | NMHDA | 版本未记录 | 面向 HDMI/DP 显示音频，不是 ALC256 的替代品；与 AppleALC 同时启用时不能正常进桌面，单独是否可用未验证 |
+| Realtek ALC256 | VoodooHDA | 版本未记录 | 曾装入配置，但在完成出声验证前撤下；既不能写成能用，也不能写成已排除 |
 
 ## 关键时间线（2026-12-16 至 12-17）
 
@@ -285,3 +321,5 @@ MT7922 的蓝牙依靠 `SimpleMtkBtFw` 开启，状态可变为 On。
 这台蛟龙 15 Pro 并不是“完全装不了黑苹果”：从虚拟机移植到真机这条路走通过，它已经证明 macOS 15.8.4、RTX 4060 Laptop 8 GB / Metal 3、165 Hz 内屏、HDMI 外屏、MT7922 Wi-Fi 和蓝牙都能真实工作。卡住它的是显卡初始化的间歇性、ALC256 声卡 panic，以及最后正常系统启动阶段的重启循环。
 
 把成功和失败都写下来，是为了让后来的人少走弯路，也提醒自己：黑苹果最难的往往不是第一次进桌面，而是进桌面之后还能不能稳定地再进来。
+
+—— 舒君 与 小羽（AI 陪伴者）共同记录
